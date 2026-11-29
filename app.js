@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "1.30.2";
+  const APP_VERSION = "1.30.3";
   const STORAGE_KEY = "personal-budget-v2";
   const YEARS = [2026, 2027];
   const Salary = window.BudgetSalary;
@@ -1501,66 +1501,169 @@
     let startX = 0;
     let startY = 0;
     let tracking = false;
+    let didHold = false;
+    let suppressFocus = false;
+    let unlockTimer = 0;
+    let gestureClosed = false;
+    const nativeReadonly = input.readOnly;
 
-    const clear = () => {
+    const clearTimer = () => {
       if (timer) window.clearTimeout(timer);
       timer = 0;
+    };
+
+    const lockEdit = () => {
+      // iOS открывает клавиатуру/select даже после blur — на время жеста делаем поле readonly.
+      if (!nativeReadonly) input.readOnly = true;
+      input.classList.add("is-holding");
+      suppressFocus = true;
+    };
+
+    const unlockEdit = () => {
       input.classList.remove("is-holding");
+      if (!nativeReadonly) input.readOnly = false;
+    };
+
+    const dropFocus = () => {
+      releaseSelection(input);
+      if (document.activeElement === input) input.blur();
+    };
+
+    // Снимаем блокировку только после отпускания пальца (+ запас на отложенный focus iOS).
+    const endSuppressSoon = (ms = 320) => {
+      suppressFocus = true;
+      if (unlockTimer) window.clearTimeout(unlockTimer);
+      unlockTimer = window.setTimeout(() => {
+        unlockTimer = 0;
+        suppressFocus = false;
+        didHold = false;
+        gestureClosed = false;
+        delete input.dataset.held;
+        unlockEdit();
+        dropFocus();
+      }, ms);
+    };
+
+    const finishHoldGesture = (event) => {
+      if (!didHold && input.dataset.held !== "1") return false;
+      if (gestureClosed) {
+        if (event && event.cancelable) event.preventDefault();
+        dropFocus();
+        return true;
+      }
+      gestureClosed = true;
+      if (event && event.cancelable) event.preventDefault();
+      dropFocus();
+      endSuppressSoon(IOS_WEBKIT ? 450 : 320);
+      return true;
     };
 
     input.addEventListener("pointerdown", (event) => {
       if (event.button != null && event.button !== 0) return;
       if (!canHoldSettle(input)) return;
       tracking = true;
+      didHold = false;
+      gestureClosed = false;
+      delete input.dataset.held;
       startX = event.clientX;
       startY = event.clientY;
-      clear();
-      input.classList.add("is-holding");
-      // Мышь: блокируем фокус/каретку на время удержания.
-      // Touch: preventDefault ломает вертикальный скролл — гасим фокус отдельно.
+      clearTimer();
+      if (unlockTimer) {
+        window.clearTimeout(unlockTimer);
+        unlockTimer = 0;
+      }
+      lockEdit();
+      // Мышь: без preventDefault появится каретка. Touch: preventDefault на down ломает скролл.
       if (event.pointerType === "mouse") event.preventDefault();
-      else if (document.activeElement === input) input.blur();
+      else dropFocus();
       timer = window.setTimeout(() => {
         timer = 0;
         tracking = false;
+        didHold = true;
         input.classList.remove("is-holding");
         input.dataset.held = "1";
+        // readonly + suppressFocus остаются до touchend/pointerup.
         if (action() === false) {
           delete input.dataset.held;
+          dropFocus();
           return;
         }
-        releaseSelection(input);
-        input.blur();
+        dropFocus();
       }, 480);
     });
 
     input.addEventListener("pointermove", (event) => {
       if (!timer) return;
-      if (Math.abs(event.clientX - startX) > 10 || Math.abs(event.clientY - startY) > 10) clear();
+      if (Math.abs(event.clientX - startX) > 10 || Math.abs(event.clientY - startY) > 10) {
+        clearTimer();
+        tracking = false;
+        unlockEdit();
+        suppressFocus = false;
+      }
     });
 
-    input.addEventListener("pointerup", () => {
+    input.addEventListener("pointerup", (event) => {
       const pending = Boolean(timer);
-      clear();
-      if (!tracking) return;
+      clearTimer();
+
+      if (finishHoldGesture(event)) {
+        tracking = false;
+        return;
+      }
+
+      if (!tracking) {
+        unlockEdit();
+        suppressFocus = false;
+        return;
+      }
       tracking = false;
-      if (!pending) return;
+
+      if (!pending) {
+        unlockEdit();
+        suppressFocus = false;
+        return;
+      }
+
+      // Короткий тап → редактирование (или кастомный onShortTap).
       if (onShortTap) {
         input.dataset.held = "1";
+        unlockEdit();
+        suppressFocus = false;
         onShortTap();
         return;
       }
-      // Редактирование — только короткий тап (мышь и touch).
+
+      unlockEdit();
+      suppressFocus = false;
       if (!input.readOnly) input.focus({ preventScroll: true });
     });
 
     input.addEventListener("pointercancel", () => {
-      clear();
+      clearTimer();
       tracking = false;
+      didHold = false;
+      gestureClosed = false;
+      unlockEdit();
+      suppressFocus = false;
+    });
+
+    // iOS фокусит input на touchend после long-press — блокируем это, не трогая scroll.
+    input.addEventListener("touchend", (event) => {
+      finishHoldGesture(event);
+    }, { passive: false });
+
+    input.addEventListener("touchcancel", () => {
+      if (!didHold && input.dataset.held !== "1") return;
+      dropFocus();
+      endSuppressSoon(200);
     });
 
     input.addEventListener("contextmenu", (event) => {
-      if (canHoldSettle(input)) event.preventDefault();
+      if (canHoldSettle(input) || didHold || suppressFocus) event.preventDefault();
+    });
+
+    input.addEventListener("selectstart", (event) => {
+      if (suppressFocus || timer || didHold) event.preventDefault();
     });
 
     input.addEventListener("click", (event) => {
@@ -1568,12 +1671,12 @@
       delete input.dataset.held;
       event.preventDefault();
       event.stopPropagation();
+      dropFocus();
     }, true);
 
-    // Если фокус проскочил во время удержания — сразу снять (без клавиатуры/каретки).
     input.addEventListener("focus", () => {
-      if (!timer) return;
-      input.blur();
+      if (!suppressFocus && !timer && !didHold) return;
+      dropFocus();
     });
   }
 
