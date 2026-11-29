@@ -1035,6 +1035,10 @@ body:has(#navToggle:checked) .theme-switch {
   -webkit-touch-callout: none;
 }
 
+.data-table input.num-input.is-holding {
+  caret-color: transparent;
+}
+
 .expense-panel .data-table {
   border-collapse: separate;
   border-spacing: 0 0.35rem;

@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "1.30.1";
+  const APP_VERSION = "1.30.2";
   const STORAGE_KEY = "personal-budget-v2";
   const YEARS = [2026, 2027];
   const Salary = window.BudgetSalary;
@@ -1516,6 +1516,10 @@
       startY = event.clientY;
       clear();
       input.classList.add("is-holding");
+      // Мышь: блокируем фокус/каретку на время удержания.
+      // Touch: preventDefault ломает вертикальный скролл — гасим фокус отдельно.
+      if (event.pointerType === "mouse") event.preventDefault();
+      else if (document.activeElement === input) input.blur();
       timer = window.setTimeout(() => {
         timer = 0;
         tracking = false;
@@ -1535,7 +1539,7 @@
       if (Math.abs(event.clientX - startX) > 10 || Math.abs(event.clientY - startY) > 10) clear();
     });
 
-    input.addEventListener("pointerup", (event) => {
+    input.addEventListener("pointerup", () => {
       const pending = Boolean(timer);
       clear();
       if (!tracking) return;
@@ -1546,7 +1550,8 @@
         onShortTap();
         return;
       }
-      if (event.pointerType !== "mouse" && !input.readOnly) input.focus({ preventScroll: true });
+      // Редактирование — только короткий тап (мышь и touch).
+      if (!input.readOnly) input.focus({ preventScroll: true });
     });
 
     input.addEventListener("pointercancel", () => {
@@ -1564,6 +1569,12 @@
       event.preventDefault();
       event.stopPropagation();
     }, true);
+
+    // Если фокус проскочил во время удержания — сразу снять (без клавиатуры/каретки).
+    input.addEventListener("focus", () => {
+      if (!timer) return;
+      input.blur();
+    });
   }
 
   function releaseSelection(input) {
@@ -3918,16 +3929,29 @@
   });
 
   els.btnAddExpense.addEventListener("click", () => {
-    activeMonth().expenses.push({
+    const row = {
       id: uid("exp"),
       name: "Прочее",
       plan: null,
       shares: {},
       sharesManual: {},
-    });
+    };
+    activeMonth().expenses.push(row);
     state.seeded = false;
     saveState();
     render();
+    const nameInput = document.querySelector(
+      `#expenseBody tr[data-exp="${CSS.escape(row.id)}"] [data-field="name"]`
+    );
+    if (!(nameInput instanceof HTMLInputElement)) return;
+    const target = nameInput.closest("tr") || nameInput;
+    try {
+      target.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+    } catch {
+      scrollFieldIntoView(nameInput);
+    }
+    nameInput.focus({ preventScroll: true });
+    selectField(nameInput);
   });
 
   els.btnExport.addEventListener("click", exportData);
