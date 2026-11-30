@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "1.30.3";
+  const APP_VERSION = "1.30.4";
   const STORAGE_KEY = "personal-budget-v2";
   const YEARS = [2026, 2027];
   const Salary = window.BudgetSalary;
@@ -2340,8 +2340,6 @@
         input.addEventListener("keydown", (event) => {
           if (event.key !== "Enter") return;
           event.preventDefault();
-          delete input.dataset.pending;
-          input.classList.remove("is-suggestion");
           commitCell(parseNumber(input.value));
           input.blur();
         });
@@ -2355,15 +2353,14 @@
           else delete input.dataset.keepEmpty;
         });
 
+        // Done/галочка на iOS только снимает фокус (без Enter) — сохраняем value, в т.ч. подсказку.
         input.addEventListener("blur", () => {
-          if (input.dataset.pending === "1") {
-            input.value = "";
-            delete input.dataset.pending;
-            input.classList.remove("is-suggestion");
-            return;
-          }
           const parsed = parseNumber(input.value);
           const stored = parsed == null || parsed === 0 ? null : parsed;
+          if (input.dataset.pending === "1") {
+            commitCell(stored);
+            return;
+          }
           if (stored === cellValue(row, key)) {
             input.value = stored == null ? "" : formatEditable(stored);
             paintSettled(input, expenseSettled(row, key));
