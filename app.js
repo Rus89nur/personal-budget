@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "1.30.4";
+  const APP_VERSION = "1.31.0";
   const STORAGE_KEY = "personal-budget-v2";
   const YEARS = [2026, 2027];
   const Salary = window.BudgetSalary;
@@ -40,6 +40,8 @@
     sumPlan: document.getElementById("sumPlan"),
     sumFact: document.getElementById("sumFact"),
     sumRemain: document.getElementById("sumRemain"),
+    sumPassive: document.getElementById("sumPassive"),
+    passiveLine: document.getElementById("passiveLine"),
     yearNav: document.getElementById("yearNav"),
     workTotalView: document.getElementById("workTotalView"),
     workSplitView: document.getElementById("workSplitView"),
@@ -2417,6 +2419,11 @@
     paintText(els.sumFact, money(t.spent));
     paintText(els.sumRemain, money(t.remain));
     els.sumRemain.parentElement.classList.toggle("negative", t.remain < 0);
+    const passive = savingsEarned(state.currentMonth);
+    paintText(els.sumPassive, passive == null ? "—" : money(passive));
+    if (els.passiveLine) {
+      els.passiveLine.classList.toggle("is-empty", passive == null);
+    }
     paintText(els.incomeTotal, money(t.income));
     paintText(document.querySelector('#expenseHead [data-sum="plan"]'), money(t.income));
     paintRemain(document.querySelector('#expenseFoot [data-remain="plan"]'), t.remain);
