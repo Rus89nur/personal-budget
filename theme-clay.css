@@ -310,6 +310,18 @@
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.2), 0 -1px 0 rgba(0, 0, 0, 0.35);
 }
 
+[data-theme="clay"] .hero .passive-line {
+  color: rgba(223, 231, 237, 0.72);
+}
+
+[data-theme="clay"] .hero .passive-line strong {
+  color: #dfe7ed;
+}
+
+[data-theme="clay"] .hero .passive-line.is-empty strong {
+  color: rgba(223, 231, 237, 0.5);
+}
+
 /* Сводка — пухлые цветные плитки со знаком */
 [data-theme="clay"] .layout {
   padding-top: 1.1rem;
