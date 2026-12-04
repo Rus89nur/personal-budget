@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "1.31.1";
+  const APP_VERSION = "1.31.2";
   const STORAGE_KEY = "personal-budget-v2";
   const YEARS = [2026, 2027];
   const Salary = window.BudgetSalary;
@@ -2419,11 +2419,7 @@
     paintText(els.sumFact, money(t.spent));
     paintText(els.sumRemain, money(t.remain));
     els.sumRemain.parentElement.classList.toggle("negative", t.remain < 0);
-    const passive = savingsEarned(state.currentMonth);
-    paintText(els.sumPassive, passive == null ? "—" : money(passive));
-    if (els.passiveLine) {
-      els.passiveLine.classList.toggle("is-empty", passive == null);
-    }
+    paintPassiveSum();
     paintText(els.incomeTotal, money(t.income));
     paintText(document.querySelector('#expenseHead [data-sum="plan"]'), money(t.income));
     paintRemain(document.querySelector('#expenseFoot [data-remain="plan"]'), t.remain);
@@ -2624,6 +2620,37 @@
     const broker = brokerIncomeSum(key);
     if (rent == null && broker == null) return null;
     return savingsRound((rent || 0) + (broker || 0));
+  }
+
+  function savingsEarnedYtd(limitKey) {
+    const year = yearOf(limitKey);
+    let sum = 0;
+    let found = false;
+    monthKeys(year).forEach((key) => {
+      if (key > limitKey) return;
+      const earned = savingsEarned(key);
+      if (earned == null) return;
+      sum += earned;
+      found = true;
+    });
+    return found ? savingsRound(sum) : null;
+  }
+
+  function paintPassiveSum() {
+    const el = els.sumPassive;
+    if (!el) return;
+    const month = savingsEarned(state.currentMonth);
+    const ytd = savingsEarnedYtd(state.currentMonth);
+    const empty = ytd == null;
+    els.passiveLine?.classList.toggle("is-empty", empty);
+    const html = empty
+      ? "—"
+      : `<span class="passive-month">${escapeAttr(money(month))}</span><span class="passive-slash" aria-hidden="true"> / </span><span class="passive-ytd">${escapeAttr(money(ytd))}</span>`;
+    if (el.innerHTML === html) return;
+    el.innerHTML = html;
+    el.classList.remove("tick");
+    void el.offsetWidth;
+    el.classList.add("tick");
   }
 
   function ownShareSkipped(key) {

@@ -314,11 +314,23 @@
   color: rgba(223, 231, 237, 0.72);
 }
 
-[data-theme="clay"] .hero .passive-line strong {
+[data-theme="clay"] .hero .passive-line .passive-sum {
   color: #dfe7ed;
 }
 
-[data-theme="clay"] .hero .passive-line.is-empty strong {
+[data-theme="clay"] .hero .passive-line .passive-month {
+  color: #f07178;
+}
+
+[data-theme="clay"] .hero .passive-line .passive-slash {
+  color: rgba(223, 231, 237, 0.45);
+}
+
+[data-theme="clay"] .hero .passive-line .passive-ytd {
+  color: #7ec8e3;
+}
+
+[data-theme="clay"] .hero .passive-line.is-empty .passive-sum {
   color: rgba(223, 231, 237, 0.5);
 }
 

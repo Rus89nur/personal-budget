@@ -771,7 +771,7 @@ body:has(#navToggle:checked) .theme-switch {
   font-weight: 650;
 }
 
-.passive-line strong {
+.passive-line .passive-sum {
   font-family: var(--font-display);
   font-size: clamp(1.05rem, 2.4vw, 1.25rem);
   font-weight: 700;
@@ -779,7 +779,20 @@ body:has(#navToggle:checked) .theme-switch {
   color: var(--cream);
 }
 
-.passive-line.is-empty strong {
+.passive-line .passive-month {
+  color: #f07178;
+}
+
+.passive-line .passive-slash {
+  color: rgba(243, 240, 232, 0.45);
+  font-weight: 600;
+}
+
+.passive-line .passive-ytd {
+  color: #7ec8e3;
+}
+
+.passive-line.is-empty .passive-sum {
   color: rgba(243, 240, 232, 0.5);
   font-weight: 600;
 }
