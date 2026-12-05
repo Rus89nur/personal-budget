@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "1.31.2";
+  const APP_VERSION = "1.32.0";
   const STORAGE_KEY = "personal-budget-v2";
   const YEARS = [2026, 2027];
   const Salary = window.BudgetSalary;
@@ -3313,6 +3313,22 @@
       const current = id ? utilityStored(id, inputKey) : utilityTotal(inputKey);
       const previous = id ? utilityStored(id, compareKey) : utilityTotal(compareKey);
       const view = compareView(current, previous);
+      // Строка «Итого»: сумма текущего месяца + отметка settled.
+      if (!id) {
+        const amountInput = tr.querySelector("td.is-entry input");
+        if (amountInput) {
+          amountInput.value = view.currentText;
+          if (current == null) {
+            amountInput.classList.remove("is-settled");
+            amountInput.removeAttribute("title");
+          } else {
+            amountInput.dataset.settle = "1";
+            amountInput.dataset.util = "total";
+            amountInput.dataset.month = inputKey;
+            paintSettled(amountInput, utilityIsSettled("total", inputKey));
+          }
+        }
+      }
       const delta = tr.querySelector("[data-util-delta]");
       const percent = tr.querySelector("[data-util-percent]");
       if (delta) {
@@ -3366,6 +3382,7 @@
         };
         input.addEventListener("input", commit);
         input.addEventListener("change", commit);
+        input.addEventListener("blur", commit);
       }
       tr.querySelectorAll("input[data-settle]").forEach((cell) => {
         armNoSelect(cell);
@@ -3490,9 +3507,30 @@
   function monthParts(year, index) {
     const month = yearMonth(year, index);
     if (!month) return { income: [], expenses: [] };
-    const income = month.income
-      .map((row) => ({ label: String(row.label || "Прочее"), value: Number(row.amount) || 0 }))
-      .filter((row) => row.value > 0);
+    const income = [];
+    let passive = null;
+    (month.income || []).forEach((row) => {
+      const value = Number(row.amount) || 0;
+      if (value <= 0) return;
+      if (isRentRow(row) || isBrokerLabel(row.label)) {
+        if (!passive) {
+          passive = {
+            label: "Пассивный доход (аренда + брокер)",
+            value: 0,
+            segments: [],
+          };
+          income.push(passive);
+        }
+        const name = isRentRow(row) ? "Аренда" : "Брокер";
+        const color = isRentRow(row) ? "var(--chart-passive-1)" : "var(--chart-passive-2)";
+        const part = passive.segments.find((seg) => seg.name === name);
+        if (part) part.value += value;
+        else passive.segments.push({ name, value, color });
+        passive.value += value;
+        return;
+      }
+      income.push({ label: String(row.label || "Прочее"), value });
+    });
     const expenses = (month.expenses || []).map((row) => {
       normalizeExpense(row);
       return { label: String(row.name || "Прочее"), value: cellValue(row, "plan") || 0 };
@@ -3604,20 +3642,46 @@
 
   function rowChart(items, color) {
     if (!items.length) return `<p class="chart-empty">Нет сумм за этот месяц</p>`;
-    const width = 520;
+    const width = 560;
     const rowH = 28;
-    const labelW = 138;
+    const labelW = 178;
     const axis = chartAxis(Math.max(...items.map((item) => item.value)));
     const plotW = width - labelW - 10;
     const axisH = 22;
     const height = items.length * rowH + axisH;
     const rows = items.map((item, index) => {
       const y = index * rowH;
-      const barW = (plotW * item.value) / axis.top;
-      const name = item.label.length > 16 ? `${item.label.slice(0, 15)}…` : item.label;
+      const name = item.label.length > 22 ? `${item.label.slice(0, 21)}…` : item.label;
+      const segments = Array.isArray(item.segments) && item.segments.length
+        ? item.segments.filter((seg) => Number(seg.value) > 0)
+        : [{ name: "Сумма", value: item.value, color }];
+      const totalW = Math.max((plotW * Number(item.value)) / axis.top, 1.5);
+      const clipId = `row-clip-${index}`;
+      let x = labelW;
+      const barRects = [];
+      const hitRects = [];
+      segments.forEach((seg) => {
+        const barW = (plotW * Number(seg.value)) / axis.top;
+        const widthPx = Math.max(barW, 1.5);
+        const fill = seg.color || color;
+        const tip = chartTipPayload(item.label, [{ name: seg.name, value: Number(seg.value) || 0, color: fill }]);
+        const round = segments.length === 1 ? ` rx="4"` : "";
+        barRects.push(`<rect class="chart-bar" x="${x.toFixed(1)}" y="${y + 6}" width="${widthPx.toFixed(1)}" height="14"${round} style="fill: ${fill}" />`);
+        hitRects.push(`<rect class="chart-hit" x="${x.toFixed(1)}" y="${y}" width="${Math.max(widthPx, 8).toFixed(1)}" height="${rowH}" fill="transparent" data-chart-tip="${tip}" />`);
+        x += barW;
+      });
+      const bars = segments.length > 1
+        ? `<clipPath id="${clipId}"><rect x="${labelW}" y="${y + 6}" width="${totalW.toFixed(1)}" height="14" rx="4" /></clipPath>
+          <g clip-path="url(#${clipId})">${barRects.join("")}</g>${hitRects.join("")}`
+        : `${barRects.join("")}${hitRects.join("")}`;
+      const labelTip = chartTipPayload(item.label, segments.map((seg) => ({
+        name: seg.name,
+        value: Number(seg.value) || 0,
+        color: seg.color || color,
+      })));
       return `<text x="0" y="${y + 18}" style="fill: var(--chart-label)" font-size="12">${escapeAttr(name)}</text>
-        <rect class="chart-bar" x="${labelW}" y="${y + 6}" width="${Math.max(barW, 1.5).toFixed(1)}" height="14" rx="4" style="fill: ${color}" />
-        <rect class="chart-hit" x="0" y="${y}" width="${width}" height="${rowH}" fill="transparent" data-chart-tip="${chartTipPayload(item.label, [{ name: "Сумма", value: item.value, color }])}" />`;
+        ${bars}
+        <rect class="chart-hit" x="0" y="${y}" width="${labelW}" height="${rowH}" fill="transparent" data-chart-tip="${labelTip}" />`;
     }).join("");
     const ticks = axis.ticks.map((tick) => {
       const x = labelW + (plotW * tick) / axis.top;
