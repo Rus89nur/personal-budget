@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "1.32.2";
+  const APP_VERSION = "1.32.3";
   const STORAGE_KEY = "personal-budget-v2";
   const YEARS = [2026, 2027];
   const Salary = window.BudgetSalary;
@@ -3581,15 +3581,19 @@
     return money(n);
   }
 
-  function chartTipPayload(title, rows) {
-    return escapeAttr(JSON.stringify({
+  function chartTipPayload(title, rows, titleValue) {
+    const payload = {
       title,
       rows: rows.map((row) => ({
         name: row.name,
         value: money(row.value),
         color: row.color,
       })),
-    }));
+    };
+    if (titleValue != null && titleValue !== "") {
+      payload.titleValue = money(titleValue);
+    }
+    return escapeAttr(JSON.stringify(payload));
   }
 
   function columnChart(labels, series, markIndex) {
@@ -3661,7 +3665,13 @@
         const barW = (plotW * Number(seg.value)) / axis.top;
         const widthPx = Math.max(barW, 1.5);
         const fill = seg.color || color;
-        const tip = chartTipPayload(item.label, [{ name: seg.name, value: Number(seg.value) || 0, color: fill }]);
+        const tip = segments.length > 1
+          ? chartTipPayload(
+            item.label,
+            [{ name: seg.name, value: Number(seg.value) || 0, color: fill }],
+            Number(item.value) || 0,
+          )
+          : chartTipPayload(item.label, [{ name: seg.name, value: Number(seg.value) || 0, color: fill }]);
         const round = segments.length === 1 ? ` rx="4"` : "";
         barRects.push(`<rect class="chart-bar" x="${x.toFixed(1)}" y="${y + 6}" width="${widthPx.toFixed(1)}" height="14"${round} style="fill: ${fill}" />`);
         hitRects.push(`<rect class="chart-hit" x="${x.toFixed(1)}" y="${y}" width="${Math.max(widthPx, 8).toFixed(1)}" height="${rowH}" fill="transparent" data-chart-tip="${tip}" />`);
@@ -3729,15 +3739,30 @@
 
   function paintChartTip(data) {
     els.chartTip.replaceChildren();
-    const title = document.createElement("strong");
-    title.textContent = data.title;
-    els.chartTip.appendChild(title);
+    if (data.title) {
+      const title = document.createElement("strong");
+      if (data.titleValue) {
+        title.className = "chart-tip-head";
+        const titleText = document.createElement("b");
+        titleText.textContent = data.title;
+        const total = document.createElement("em");
+        total.textContent = data.titleValue;
+        title.append(titleText, total);
+      } else {
+        title.textContent = data.title;
+      }
+      els.chartTip.appendChild(title);
+    }
     data.rows.forEach((row) => {
       const line = document.createElement("span");
       const name = document.createElement("b");
-      const swatch = document.createElement("i");
-      swatch.style.background = row.color;
-      name.append(swatch, document.createTextNode(row.name));
+      if (row.color) {
+        const swatch = document.createElement("i");
+        swatch.style.background = row.color;
+        name.append(swatch, document.createTextNode(row.name));
+      } else {
+        name.append(document.createTextNode(row.name));
+      }
       const value = document.createElement("em");
       value.textContent = row.value;
       line.append(name, value);
