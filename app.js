@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "1.32.0";
+  const APP_VERSION = "1.32.1";
   const STORAGE_KEY = "personal-budget-v2";
   const YEARS = [2026, 2027];
   const Salary = window.BudgetSalary;
@@ -2300,12 +2300,14 @@
         const key = input.dataset.key;
         let arming = false;
 
-        const commitCell = (parsed) => {
+        // Как «Итого» в коммуналке: остаток и плитки пересчитываются на input/change/blur.
+        const syncExpenseCell = ({ format }) => {
+          const parsed = parseNumber(input.value);
           const stored = parsed == null || parsed === 0 ? null : parsed;
           writeExpenseCell(row, key, stored);
-          input.value = stored == null ? "" : formatEditable(stored);
           input.classList.remove("is-suggestion");
           delete input.dataset.pending;
+          if (format) input.value = stored == null ? "" : formatEditable(stored);
           paintSettled(input, expenseSettled(row, key));
           if (stored == null) input.removeAttribute("title");
           state.seeded = false;
@@ -2336,13 +2338,13 @@
         input.addEventListener("pointerdown", (event) => {
           if (document.activeElement !== input || input.dataset.pending !== "1") return;
           event.preventDefault();
-          commitCell(parseNumber(input.value));
+          syncExpenseCell({ format: true });
         });
 
         input.addEventListener("keydown", (event) => {
           if (event.key !== "Enter") return;
           event.preventDefault();
-          commitCell(parseNumber(input.value));
+          syncExpenseCell({ format: true });
           input.blur();
         });
 
@@ -2353,23 +2355,16 @@
           input.classList.remove("is-suggestion");
           if (wasPending && input.value.trim() === "") input.dataset.keepEmpty = "1";
           else delete input.dataset.keepEmpty;
+          syncExpenseCell({ format: false });
+        });
+
+        input.addEventListener("change", () => {
+          syncExpenseCell({ format: true });
         });
 
         // Done/галочка на iOS только снимает фокус (без Enter) — сохраняем value, в т.ч. подсказку.
         input.addEventListener("blur", () => {
-          const parsed = parseNumber(input.value);
-          const stored = parsed == null || parsed === 0 ? null : parsed;
-          if (input.dataset.pending === "1") {
-            commitCell(stored);
-            return;
-          }
-          if (stored === cellValue(row, key)) {
-            input.value = stored == null ? "" : formatEditable(stored);
-            paintSettled(input, expenseSettled(row, key));
-            if (stored == null) input.removeAttribute("title");
-            return;
-          }
-          commitCell(stored);
+          syncExpenseCell({ format: true });
         });
       });
       tr.querySelector('[data-act="del"]').addEventListener("click", () => {
