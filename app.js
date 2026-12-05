@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "1.32.1";
+  const APP_VERSION = "1.32.2";
   const STORAGE_KEY = "personal-budget-v2";
   const YEARS = [2026, 2027];
   const Salary = window.BudgetSalary;
@@ -1812,7 +1812,9 @@
     const income = month.income.reduce((s, r) => s + (Number(r.amount) || 0), 0);
     const plan = columnSum(month, "plan");
     const spent = allocatedInColumns(month);
-    return { income, plan, spent, fact: spent, remain: income - spent };
+    // Слева «Остаток» / плитка / «Нераспределено» — по плану: доход − Σ план.
+    // Остатки ЗП/аванс/аренда/брокер считаются отдельно в refreshTotalsOnly.
+    return { income, plan, spent, fact: spent, remain: income - plan };
   }
 
   function renderYearNav() {
