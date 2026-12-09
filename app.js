@@ -1,5 +1,5 @@
 (() => {
-  const APP_VERSION = "1.32.3";
+  const APP_VERSION = "1.33.0";
   const STORAGE_KEY = "personal-budget-v2";
   const YEARS = [2026, 2027];
   const Salary = window.BudgetSalary;
@@ -2566,6 +2566,46 @@
     return savingsRound(parts.reduce((sum, value) => sum + value, 0));
   }
 
+  function brokerColor(index) {
+    return `var(--chart-broker-${(index % 8) + 1})`;
+  }
+
+  function brokerIncomeParts(key) {
+    const rows = state.savingsFact?.brokerIncomes || [];
+    const parts = [];
+    rows.forEach((row, index) => {
+      const raw = row.amounts?.[key];
+      if (raw == null || raw === "") return;
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value <= 0) return;
+      parts.push({
+        name: String(row.name || "Доход"),
+        value: savingsRound(value),
+        color: brokerColor(index),
+      });
+    });
+    return parts;
+  }
+
+  function brokerStacks(year) {
+    return Array.from({ length: 12 }, (_, index) => {
+      const key = `${year}-${String(index + 1).padStart(2, "0")}`;
+      return brokerIncomeParts(key);
+    });
+  }
+
+  function brokerLegendItems() {
+    const rows = state.savingsFact?.brokerIncomes || [];
+    return rows
+      .map((row, index) => ({
+        name: String(row.name || "Доход"),
+        color: brokerColor(index),
+        active: Object.values(row.amounts || {}).some((value) => Number(value) > 0),
+      }))
+      .filter((item) => item.active)
+      .map(({ name, color }) => ({ name, color }));
+  }
+
   function syncBrokerIncomeRows() {
     let changed = false;
     YEARS.forEach((year) => {
@@ -3641,6 +3681,65 @@
     return `<svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Столбчатый график">${grid}${bands.join("")}${bars.join("")}${captions.join("")}${hits.join("")}</svg>`;
   }
 
+  function stackedColumnChart(labels, stacks, markIndex, idPrefix = "brk") {
+    const width = 720;
+    const height = 252;
+    const padLeft = 64;
+    const padRight = 8;
+    const padTop = 12;
+    const padBottom = 28;
+    const plotW = width - padLeft - padRight;
+    const plotH = height - padTop - padBottom;
+    const totals = stacks.map((segs) => segs.reduce((sum, seg) => sum + (Number(seg.value) || 0), 0));
+    const axis = chartAxis(Math.max(0, ...totals));
+    const marks = new Set(Array.isArray(markIndex) ? markIndex : (markIndex >= 0 ? [markIndex] : []));
+    const groupW = plotW / labels.length;
+    const barW = Math.max(groupW * 0.56, 8);
+    const yOf = (value) => padTop + plotH - (value / axis.top) * plotH;
+    const grid = axis.ticks.map((tick) => {
+      const y = yOf(tick);
+      return `<line x1="${padLeft}" y1="${y.toFixed(1)}" x2="${width - padRight}" y2="${y.toFixed(1)}" style="stroke: var(--chart-grid)" />
+        <text x="${padLeft - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" style="fill: var(--chart-axis)" font-size="11">${escapeAttr(axisMoney(tick))}</text>`;
+    }).join("");
+    const bands = [];
+    const bars = [];
+    const hits = [];
+    const captions = [];
+    labels.forEach((label, index) => {
+      const x0 = padLeft + index * groupW;
+      const marked = marks.has(index);
+      const fade = marks.size && !marked ? 0.32 : 1;
+      if (marked) {
+        bands.push(`<rect x="${x0.toFixed(1)}" y="${padTop}" width="${groupW.toFixed(1)}" height="${plotH}" rx="8" style="fill: var(--chart-band)" />`);
+      }
+      const segs = (stacks[index] || []).filter((seg) => Number(seg.value) > 0);
+      const total = totals[index] || 0;
+      const x = x0 + (groupW - barW) / 2;
+      const clipId = `${idPrefix}-stack-${index}`;
+      if (segs.length) {
+        let yBottom = padTop + plotH;
+        const layerRects = [];
+        const layerHits = [];
+        segs.forEach((seg) => {
+          const value = Number(seg.value) || 0;
+          const barH = Math.max((value / axis.top) * plotH, 1.5);
+          const y = yBottom - barH;
+          layerRects.push(`<rect class="chart-bar" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" style="fill: ${seg.color}" opacity="${fade}" />`);
+          layerHits.push(`<rect class="chart-hit" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" fill="transparent" data-chart-tip="${chartTipPayload(label, [{ name: seg.name, value, color: seg.color }], total)}" />`);
+          yBottom = y;
+        });
+        bars.push(`<clipPath id="${clipId}"><rect x="${x.toFixed(1)}" y="${yOf(total).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max((total / axis.top) * plotH, 1.5).toFixed(1)}" rx="3" /></clipPath>
+          <g clip-path="url(#${clipId})">${layerRects.join("")}</g>`);
+        hits.push(`<rect class="chart-hit" x="${x0.toFixed(1)}" y="${padTop}" width="${groupW.toFixed(1)}" height="${plotH}" fill="transparent" data-chart-tip="${chartTipPayload(label, segs.map((seg) => ({ name: seg.name, value: Number(seg.value) || 0, color: seg.color })), total)}" />`);
+        hits.push(...layerHits);
+      } else {
+        hits.push(`<rect class="chart-hit" x="${x0.toFixed(1)}" y="${padTop}" width="${groupW.toFixed(1)}" height="${plotH}" fill="transparent" data-chart-tip="${chartTipPayload(label, [{ name: "Брокер", value: 0, color: brokerColor(0) }])}" />`);
+      }
+      captions.push(`<text x="${(x0 + groupW / 2).toFixed(1)}" y="${height - 8}" text-anchor="middle" style="fill: var(--chart-axis)" font-size="11">${escapeAttr(label)}</text>`);
+    });
+    return `<svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Доходы брокерского счёта">${grid}${bands.join("")}${bars.join("")}${captions.join("")}${hits.join("")}</svg>`;
+  }
+
   function rowChart(items, color) {
     if (!items.length) return `<p class="chart-empty">Нет сумм за этот месяц</p>`;
     const width = 560;
@@ -3861,6 +3960,8 @@
       payroll: payrollSeries(item),
       saved: monthAmounts(item, (key) => savingsTopup(key)),
       utilities: monthAmounts(item, (key) => utilityTotal(key)),
+      broker: monthAmounts(item, (key) => brokerIncomeSum(key)),
+      brokerStacks: brokerStacks(item),
     }));
     const yearTone = (index) => chartTone((index % 3) + 1);
     const tone = chartTone(1);
@@ -3871,6 +3972,7 @@
     const payrollOf = (pack) => [{ name: "Зарплата", color: tone.income, values: pack.payroll }];
     const savedOf = (pack) => [{ name: "Отложено", color: tone.saved, values: pack.saved }];
     const utilityOf = (pack) => [{ name: "Коммуналка", color: tone.utility, values: pack.utilities }];
+    const brokerOf = (pack) => [{ name: "Брокер", color: brokerColor(0), values: pack.broker }];
     const compare = years.length > 1 && marks.length === 0;
     const compareFlow = packs.flatMap((pack, index) => {
       const tone = yearTone(index);
@@ -3894,13 +3996,23 @@
       color: yearTone(index).utility,
       values: pack.utilities,
     }));
+    const compareBroker = packs.map((pack, index) => ({
+      name: `Брокер ${pack.year}`,
+      color: yearTone(index).income,
+      values: pack.broker,
+    }));
     const incomeSum = sumNumbers(packs.flatMap((pack) => pack.budget.income));
     const planSum = sumNumbers(packs.flatMap((pack) => pack.budget.plan));
     const payrollSum = sumNumbers(packs.flatMap((pack) => pack.payroll));
     const savedSum = sumNumbers(packs.flatMap((pack) => pack.saved));
     const utilitySum = sumNumbers(packs.flatMap((pack) => pack.utilities));
+    const brokerSum = sumNumbers(packs.flatMap((pack) => pack.broker));
     const monthName = MONTHS_RU[selectedMonth] || "";
     const parts = single && !analyticsYearPoints ? monthParts(year, selectedMonth) : null;
+    const brokerMonthParts = single && !analyticsYearPoints
+      ? brokerIncomeParts(`${year}-${String(selectedMonth + 1).padStart(2, "0")}`)
+      : null;
+    const brokerLegend = brokerLegendItems();
     const viewNote = compare
       ? "Сравнение годов тем же графиком по месяцам."
       : single
@@ -3919,10 +4031,19 @@
         return `${caption}${columnChart(MONTHS_SHORT, seriesOf(pack), marks)}`;
       }).join("");
     };
+    const drawBrokerCharts = () => {
+      if (compare) return columnChart(MONTHS_SHORT, compareBroker, -1);
+      if (single && analyticsYearPoints) return pointChart(MONTHS_SHORT, brokerOf(packs[0]));
+      return packs.map((pack) => {
+        const caption = years.length > 1 ? `<p class="chart-year">${pack.year}</p>` : "";
+        return `${caption}${stackedColumnChart(MONTHS_SHORT, pack.brokerStacks, marks, `brk-${pack.year}`)}`;
+      }).join("");
+    };
     const flow = compare ? compareFlow : flowOf(packs[0]);
     const payrollSeriesView = compare ? comparePayroll : payrollOf(packs[0]);
     const savedSeries = compare ? compareSaved : savedOf(packs[0]);
     const utilitySeries = compare ? compareUtility : utilityOf(packs[0]);
+    const brokerSeriesView = compare ? compareBroker : brokerOf(packs[0]);
     const paint = (series, seriesOf) => (
       compare ? columnChart(MONTHS_SHORT, series, -1) : drawCharts(seriesOf)
     );
@@ -3935,6 +4056,14 @@
         <div>
           <h4>Расходы · ${escapeAttr(monthName)}</h4>
           ${rowChart(parts.expenses, tone.expense)}
+        </div>
+      </div>
+    ` : "";
+    const brokerBreakdown = brokerMonthParts?.length ? `
+      <div class="chart-split">
+        <div>
+          <h4>Состав · ${escapeAttr(monthName)}</h4>
+          ${rowChart([{ label: "Брокерский счёт", value: sumNumbers(brokerMonthParts.map((part) => part.value)), segments: brokerMonthParts }], brokerColor(0))}
         </div>
       </div>
     ` : "";
@@ -3951,6 +4080,13 @@
         <p class="chart-note">${periodNote}: ${escapeAttr(money(payrollSum))}. Зарплата и аванс месяца вместе.</p>
         ${paint(payrollSeriesView, payrollOf)}
         ${chartLegend(payrollSeriesView)}
+      </article>
+      <article class="chart-card">
+        <h4>Брокерский счёт</h4>
+        <p class="chart-note">${periodNote}: ${escapeAttr(money(brokerSum))}. Только доходы брокера; наведите на столбец — состав по строкам.</p>
+        ${drawBrokerCharts()}
+        ${chartLegend(brokerLegend.length ? brokerLegend : brokerSeriesView)}
+        ${brokerBreakdown}
       </article>
       <article class="chart-card">
         <h4>Откладывания</h4>
